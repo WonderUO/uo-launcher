@@ -2,12 +2,30 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace UOLauncher
 {
     static class Program
     {
         private static Mutex mutex;
+
+        private static void SetBrowserEmulation()
+        {
+            try
+            {
+                string app = AppDomain.CurrentDomain.FriendlyName;
+                string keyPath = @"SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION";
+                using (var key = Registry.CurrentUser.CreateSubKey(keyPath))
+                {
+                    if (key != null)
+                    {
+                        key.SetValue(app, 11001, RegistryValueKind.DWord);
+                    }
+                }
+            }
+            catch { }
+        }
 
         [STAThread]
         static void Main(string[] args)
@@ -31,6 +49,7 @@ namespace UOLauncher
 
             try
             {
+                SetBrowserEmulation();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new MainForm());

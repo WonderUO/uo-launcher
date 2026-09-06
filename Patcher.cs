@@ -39,24 +39,38 @@ namespace UOLauncher
             }
 
             string json = File.ReadAllText(path);
-            ghOwner = JsonGet(json, "GitHubOwner") ?? "";
-            ghRepo = JsonGet(json, "GitHubRepo") ?? "";
-            ghBranch = JsonGet(json, "GitHubBranch") ?? "main";
+            string token = JsonGet(json, "GitHubOwner");
+            ghOwner = token ?? "";
+            string tokenRepo = JsonGet(json, "GitHubRepo");
+            ghRepo = tokenRepo ?? "";
+            string tokenBranch = JsonGet(json, "GitHubBranch");
+            ghBranch = tokenBranch ?? "main";
 
-            string raw = JsonGet(json, "Files");
-            if (!string.IsNullOrEmpty(raw))
+            filesToPatch = ParseFilesArray(json);
+        }
+
+        // Lee el array "Files": [...] del appsettings.json.
+        // Si no existe o esta vacio ([]), devuelve lista vacia => el patcher
+        // descargara TODO lo que defina el manifest.json (cliente completo).
+        private static string[] ParseFilesArray(string json)
+        {
+            string search = "\"Files\"";
+            int s = json.IndexOf(search);
+            if (s < 0) return new string[0];
+
+            int open = json.IndexOf('[', s);
+            if (open < 0) return new string[0];
+            int close = json.IndexOf(']', open);
+            if (close < 0) return new string[0];
+
+            string inner = json.Substring(open + 1, close - open - 1);
+            var list = new List<string>();
+            foreach (string part in inner.Split(','))
             {
-                filesToPatch = raw.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int i = 0; i < filesToPatch.Length; i++)
-                    filesToPatch[i] = filesToPatch[i].Trim().Trim('"', ' ');
+                string p = part.Trim().Trim('"', ' ', '\r', '\n', '\t');
+                if (p.Length > 0) list.Add(p);
             }
-            else
-            {
-                filesToPatch = new[] {
-                    "art.mul", "artidx.mul", "map0.mul", "statics0.mul",
-                    "staidx0.mul", "tiledata.mul", "hues.mul"
-                };
-            }
+            return list.ToArray();
         }
 
         public async void CheckAsync()
@@ -102,7 +116,11 @@ namespace UOLauncher
                     string fileName = kv.Key;
                     string remoteHash = kv.Value;
 
-                    string localFile = Path.Combine(localPath, fileName);
+                    string localFile = Path.Combine(localPath, fileName.Replace('/', Path.DirectorySeparatorChar));
+                    string localDir = Path.GetDirectoryName(localFile);
+                    if (!string.IsNullOrEmpty(localDir))
+                        Directory.CreateDirectory(localDir);
+
                     bool needsDownload = true;
 
                     if (File.Exists(localFile))
@@ -162,23 +180,40 @@ namespace UOLauncher
 
         private Dictionary<string, string> ParseManifest(string json)
         {
-            var result = new Dictionary<string, string>();
+            var entries = new Dictionary<string, string>();
 
+            // Extrae TODOS los pares (rutaRelativa -> hash) del manifest.
+            // El manifest generado tiene formato:
+            //   "path/a.mul": { "size": 123, "hash": "64hex" }
+            var regex = new System.Text.RegularExpressions.Regex(
+                "\"([^\"]+)\":\\s*\\{\\s*\"size\":\\s*\\d+,\\s*\"hash\":\\s*\"([0-9a-fA-F]{64})\"",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            foreach (System.Text.RegularExpressions.Match m in regex.Matches(json))
+                entries[m.Groups[1].Value] = m.Groups[2].Value.ToLowerInvariant();
+
+            // Sin lista configurada -> usar todo el manifest (cliente completo mínimo).
+            if (filesToPatch == null || filesToPatch.Length == 0)
+                return entries;
+
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string file in filesToPatch)
             {
-                int fi = json.IndexOf("\"" + file + "\"", StringComparison.OrdinalIgnoreCase);
-                if (fi < 0) continue;
+                string f = file.Trim().Trim('"', ' ');
+                if (f.Length == 0) continue;
 
-                int hi = json.IndexOf("\"hash\": \"", fi, StringComparison.OrdinalIgnoreCase);
-                if (hi < 0) continue;
-                hi += 9;
+                // Prefijo de carpeta: "Digital/" -> todos los archivos bajo esa carpeta.
+                if (f.EndsWith("/") || f.EndsWith("\\"))
+                {
+                    string folder = f.TrimEnd('/', '\\');
+                    foreach (var kv in entries)
+                        if (kv.Key.ToLowerInvariant().StartsWith(folder.ToLowerInvariant() + "/"))
+                            result[kv.Key] = kv.Value;
+                    continue;
+                }
 
-                int he = json.IndexOf("\"", hi);
-                if (he < 0) continue;
-
-                string hash = json.Substring(hi, he - hi);
-                if (hash.Length == 64)
-                    result[file] = hash.ToLowerInvariant();
+                string hash;
+                if (entries.TryGetValue(f, out hash))
+                    result[f] = hash;
             }
 
             return result;

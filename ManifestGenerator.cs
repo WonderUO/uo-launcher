@@ -11,7 +11,6 @@ namespace UOLauncher
         {
             string targetDir = args.Length > 0 ? args[0] : Directory.GetCurrentDirectory();
             string outputPath = Path.Combine(targetDir, "manifest.json");
-            string[] patterns = { "*.mul", "*.idx", "*.uop" };
 
             Console.WriteLine("Generando manifest.json para: " + targetDir);
             Console.WriteLine();
@@ -22,24 +21,29 @@ namespace UOLauncher
             sb.AppendLine("  \"files\": {");
 
             bool first = true;
-            foreach (string pattern in patterns)
+            var gitDir = Path.Combine(targetDir, ".git");
+            foreach (string file in Directory.GetFiles(targetDir, "*", SearchOption.AllDirectories))
             {
-                foreach (string file in Directory.GetFiles(targetDir, pattern))
-                {
-                    string name = Path.GetFileName(file);
-                    string hash = HashFile(file);
-                    long size = new FileInfo(file).Length;
+                if (file.IndexOf("\\.git" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (string.Equals(file, gitDir, StringComparison.OrdinalIgnoreCase)) continue;
 
-                    if (!first) sb.AppendLine(",");
-                    first = false;
+                string name = Path.GetFileName(file);
+                if (string.Equals(name, "manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
 
-                    sb.Append("    \"").Append(name).Append("\": { ");
-                    sb.Append("\"size\": ").Append(size).Append(", ");
-                    sb.Append("\"hash\": \"").Append(hash).Append("\"");
-                    sb.Append(" }");
+                // Ruta relativa con separador '/' para URLs raw de GitHub (ej: Digital/Britain1.mp3)
+                string rel = file.Substring(targetDir.TrimEnd('\\', '/').Length + 1).Replace('\\', '/');
+                string hash = HashFile(file);
+                long size = new FileInfo(file).Length;
 
-                    Console.WriteLine("{0,-30} {1,10} bytes  {2}", name, size, hash.Substring(0, 16) + "...");
-                }
+                if (!first) sb.AppendLine(",");
+                first = false;
+
+                sb.Append("    \"").Append(rel).Append("\": { ");
+                sb.Append("\"size\": ").Append(size).Append(", ");
+                sb.Append("\"hash\": \"").Append(hash).Append("\"");
+                sb.Append(" }");
+
+                Console.WriteLine("{0,-40} {1,10} bytes  {2}", rel, size, hash.Substring(0, 16) + "...");
             }
 
             sb.AppendLine();
