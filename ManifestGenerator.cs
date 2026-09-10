@@ -29,6 +29,7 @@ namespace UOLauncher
 
                 string name = Path.GetFileName(file);
                 if (string.Equals(name, "manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(name, "settings.json", StringComparison.OrdinalIgnoreCase)) continue;
 
                 // Ruta relativa con separador '/' para URLs raw de GitHub (ej: Digital/Britain1.mp3)
                 string rel = file.Substring(targetDir.TrimEnd('\\', '/').Length + 1).Replace('\\', '/');
