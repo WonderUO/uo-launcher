@@ -40,8 +40,8 @@ namespace UOLauncher
             this.BackColor = Color.FromArgb(18, 18, 18);
             this.Icon = SystemIcons.Application;
 
-            CreateTopBar();
             CreateWebBrowser();
+            CreateTopBar();
             CreateBottomBar();
 
             if (!string.IsNullOrEmpty(remoteUrl))
