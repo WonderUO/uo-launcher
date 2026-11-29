@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace UOLauncher
 {
@@ -35,6 +38,8 @@ namespace UOLauncher
         private string ghBranch;
         private string[] filesToPatch;
         private bool checking;
+        private int lastPending = -1;
+        private string doneMessage = "No se pudieron comprobar los archivos.";
         private string lastCheckPath;
         private string serverIp = "uolotus.servegame.com";
         private string serverPort = "2593";
@@ -42,6 +47,18 @@ namespace UOLauncher
         public bool IsChecking
         {
             get { lock (this) { return checking; } }
+        }
+
+        // 0 = cliente igual al manifest. >0 = archivos que no quedaron bien.
+        // -1 = no se pudo comprobar.
+        public int LastPending
+        {
+            get { lock (this) { return lastPending; } }
+        }
+
+        private void SetLastPending(int value)
+        {
+            lock (this) { lastPending = value; }
         }
 
         public Patcher(string localPath, Action<PatchProgress> onStatus)
@@ -64,25 +81,24 @@ namespace UOLauncher
             onStatus(new PatchProgress { Message = message, Percent = percent });
         }
 
-        // Informa el progreso de descarga por MB: mensaje generico "actualizando
-        // N% (X.X MB restantes)" sin nombres de archivo, mas los contadores.
-        private void StatusMB(int percent, long doneBytes, long totalBytes)
+        // Progreso de descarga sin nombres de archivo. El texto solo dice
+        // cuantos archivos van, y la barra avanza por bytes.
+        private void ReportDownload(long currentBytes, long totalBytes, int fileIndex, int pendingCount)
         {
-            long doneMB = doneBytes / (1024 * 1024);
-            long totalMB = totalBytes / (1024 * 1024);
-            long remMB = (totalBytes - doneBytes) / (1024 * 1024);
+            int percent = 0;
+            if (totalBytes > 0)
+                percent = (int)((currentBytes * 100) / totalBytes);
+            else if (pendingCount > 0)
+                percent = (fileIndex * 100) / pendingCount;
+            if (percent < 0) percent = 0;
+            if (percent > 99) percent = 99;
 
-            string msg;
-            if (totalBytes <= 0)
-                msg = string.Format("Actualizando archivos... {0}%", percent);
-            else
-                msg = string.Format("Actualizando... {0}% ({1} MB restantes)", percent, remMB);
             onStatus(new PatchProgress
             {
-                Message = msg,
+                Message = "Actualizando archivos...",
                 Percent = percent,
-                DownloadedMB = doneMB,
-                TotalMB = totalMB
+                DownloadedMB = currentBytes / (1024 * 1024),
+                TotalMB = totalBytes / (1024 * 1024)
             });
         }
 
@@ -156,26 +172,30 @@ namespace UOLauncher
             }
             finally
             {
+                // Se suelta antes del aviso final: un click en JUGAR que llegue
+                // justo al terminar no queda tragado con el chequeo ya cerrado.
                 lock (this)
                 {
                     checking = false;
                 }
             }
+
+            Status(doneMessage, -1);
         }
 
         private void CheckInner()
         {
+            SetLastPending(-1);
+            doneMessage = "No se pudieron comprobar los archivos.";
+
             if (string.IsNullOrEmpty(ghOwner) || string.IsNullOrEmpty(ghRepo))
-            {
-                Status("GitHub repo no configurado", -1);
                 return;
-            }
 
             string manifestUrl = string.Format("https://raw.githubusercontent.com/{0}/{1}/{2}/manifest.json", ghOwner, ghRepo, ghBranch);
 
             try
             {
-                Status("Descargando manifiesto...", 0);
+                Status("Comprobando archivos...", 0);
 
                 string manifestJson;
                 using (var wc = new WebClient())
@@ -186,166 +206,173 @@ namespace UOLauncher
 
                 var remoteFiles = ParseManifest(manifestJson);
                 if (remoteFiles.Count == 0)
-                {
-                    Status("Manifiesto vacio o invalido", -1);
                     return;
-                }
 
                 Directory.CreateDirectory(localPath);
-
-                // Limpieza de .tmp huerfanos de descargas interrumpidas.
                 CleanupTmpFiles();
 
-                int done = 0;
                 int failed = 0;
+                int updated = 0;
                 int total = remoteFiles.Count;
+                int index = 0;
                 long totalBytes = 0;
-                long doneBytes = 0;
+                var pending = new List<KeyValuePair<string, ManifestEntry>>();
 
-                // Pre-paso: suma los bytes de TODOS los archivos que realmente
-                // hay que bajar (faltan o difieren del hash remoto). Asi el
-                // progreso se calcula por MB, no por cantidad de archivos.
+                // Un solo recorrido: hash una vez, la barra avanza por archivo
+                // y no se muestra ningun nombre.
                 foreach (var kv in remoteFiles)
                 {
-                    if (IsUnsafeRelativePath(kv.Key)) continue;
+                    index++;
+                    int sliceStart = ((index - 1) * 100) / total;
+                    int sliceEnd = (index * 100) / total;
+                    if (sliceEnd > 99) sliceEnd = 99;
+                    if (sliceEnd < sliceStart) sliceEnd = sliceStart;
+                    Status("Comprobando archivos...", sliceStart);
 
-                    string probe = Path.Combine(localPath, kv.Key.Replace('/', Path.DirectorySeparatorChar));
-                    bool upToDate = false;
-                    if (File.Exists(probe))
+                    if (IsUnsafeRelativePath(kv.Key))
                     {
-                        if (string.Equals(HashFile(probe), kv.Value.Hash, StringComparison.OrdinalIgnoreCase))
+                        failed++;
+                        Status("Comprobando archivos...", sliceEnd);
+                        continue;
+                    }
+
+                    string localFile = Path.Combine(localPath, kv.Key.Replace('/', Path.DirectorySeparatorChar));
+
+                    bool upToDate = false;
+                    if (File.Exists(localFile))
+                    {
+                        string localHash = HashFile(localFile, delegate(long done, long length)
+                        {
+                            int span = sliceEnd - sliceStart;
+                            int inner = length > 0 ? (int)((done * span) / length) : span;
+                            int p = sliceStart + inner;
+                            if (p < sliceStart) p = sliceStart;
+                            if (p > sliceEnd) p = sliceEnd;
+                            Status("Comprobando archivos...", p);
+                        });
+                        if (string.Equals(localHash, kv.Value.Hash, StringComparison.OrdinalIgnoreCase))
                             upToDate = true;
                     }
-                    if (!upToDate) totalBytes += kv.Value.Size;
+
+                    Status("Comprobando archivos...", sliceEnd);
+
+                    if (!upToDate)
+                    {
+                        pending.Add(kv);
+                        totalBytes += kv.Value.Size;
+                    }
                 }
 
-                foreach (var kv in remoteFiles)
+                long doneBytes = 0;
+                int fileIndex = 0;
+                int pendingCount = pending.Count;
+
+                foreach (var kv in pending)
                 {
+                    fileIndex++;
                     string fileName = kv.Key;
                     string remoteHash = kv.Value.Hash;
                     long fileSize = kv.Value.Size;
-
-                    // Proteccion contra path traversal (../../) aceptando subcarpetas.
-                    // NO usar Path.GetInvalidFileNameChars() sobre la ruta completa:
-                    // en Windows incluye '/' y rechazaria "Digital/foo.mp3" legitimo.
-                    if (IsUnsafeRelativePath(fileName))
-                    {
-                        Status(string.Format("Ruta invalida en manifesto: {0}", fileName), -1);
-                        failed++;
-                        continue;
-                    }
 
                     string localFile = Path.Combine(localPath, fileName.Replace('/', Path.DirectorySeparatorChar));
                     string localDir = Path.GetDirectoryName(localFile);
                     if (!string.IsNullOrEmpty(localDir))
                         Directory.CreateDirectory(localDir);
 
-                    bool needsDownload = true;
+                    ReportDownload(doneBytes, totalBytes, fileIndex, pendingCount);
 
-                    if (File.Exists(localFile))
+                    string fileUrl = string.Format("https://raw.githubusercontent.com/{0}/{1}/{2}/{3}", ghOwner, ghRepo, ghBranch, fileName);
+                    string tmpFile = localFile + ".tmp";
+
+                    if (!TryDownload(fileUrl, tmpFile, doneBytes, totalBytes, fileIndex, pendingCount) || !File.Exists(tmpFile))
                     {
-                        string localHash = HashFile(localFile);
-                        if (string.Equals(localHash, remoteHash, StringComparison.OrdinalIgnoreCase))
-                            needsDownload = false;
+                        failed++;
+                        continue;
                     }
 
-                    if (needsDownload)
+                    string tmpHash = HashFile(tmpFile);
+                    if (!string.Equals(tmpHash, remoteHash, StringComparison.OrdinalIgnoreCase))
                     {
-                        // % = bytes descargados / bytes totales pendientes (sin
-                        // nombres de archivo: la UI solo muestra "actualizando %").
-                        int percent = totalBytes > 0 ? (int)((doneBytes * 100) / totalBytes) : (done * 100) / total;
-                        StatusMB(percent, doneBytes, totalBytes);
-
-                        string fileUrl = string.Format("https://raw.githubusercontent.com/{0}/{1}/{2}/{3}", ghOwner, ghRepo, ghBranch, fileName);
-                        string tmpFile = localFile + ".tmp";
-
-                        using (var wc = new WebClient())
-                        {
-                            wc.Headers.Add("User-Agent", "UOLauncher/1.0");
-                            try
-                            {
-                                wc.DownloadFile(fileUrl, tmpFile);
-                            }
-                            catch (Exception ex)
-                            {
-                                Status(string.Format("Error descargando {0}: {1}", fileName, ex.Message), -1);
-                                if (File.Exists(tmpFile)) File.Delete(tmpFile);
-                                done++;
-                                failed++;
-                                continue;
-                            }
-                        }
-
-                        // Verificacion de integridad post-descarga
-                        if (File.Exists(tmpFile))
-                        {
-                            string tmpHash = HashFile(tmpFile);
-                            if (!string.Equals(tmpHash, remoteHash, StringComparison.OrdinalIgnoreCase))
-                            {
-                                Status(string.Format("Hash incorrecto en {0}: se descarto la descarga.", fileName), -1);
-                                try { File.Delete(tmpFile); } catch { }
-                                done++;
-                                failed++;
-                                continue;
-                            }
-
-                            try
-                            {
-                                if (File.Exists(localFile))
-                                    File.Delete(localFile);
-                                File.Move(tmpFile, localFile);
-                                doneBytes += fileSize;
-                            }
-                            catch (Exception ex)
-                            {
-                                Status(string.Format("No se pudo reemplazar {0}: {1}", fileName, ex.Message), -1);
-                                try { File.Delete(tmpFile); } catch { }
-                                done++;
-                                failed++;
-                                continue;
-                            }
-                        }
-                        else
-                        {
-                            Status(string.Format("Descarga fallida (sin archivo) para {0}", fileName), -1);
-                            done++;
-                            failed++;
-                            continue;
-                        }
+                        try { File.Delete(tmpFile); } catch { }
+                        failed++;
+                        continue;
                     }
 
-                    done++;
+                    try
+                    {
+                        if (File.Exists(localFile))
+                            File.Delete(localFile);
+                        File.Move(tmpFile, localFile);
+                        doneBytes += fileSize;
+                        updated++;
+                    }
+                    catch
+                    {
+                        try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch { }
+                        failed++;
+                    }
                 }
 
-                // Inyecta la ruta del cliente en el settings.json de ClassicUO
+                SaveLastCheck(failed);
                 WriteUODirectorySetting();
 
-                // Re-verifica por hash tras el parcheo: lastcheck.txt guarda el
-                // estado REAL del cliente (archivos que faltan por actualizar),
-                // no cuantas descargas fallaron de forma transitoria.
-                int pendientes = VerifyLocal();
-
-                // Guarda el resultado de la ultima verificacion.
-                SaveLastCheck(pendientes < 0 ? failed : pendientes);
-
-                if (pendientes == 0)
+                if (failed == 0)
                 {
-                    Status(string.Format("Actualizacion completa: {0} archivos OK!", total), 100);
+                    SetLastPending(0);
+                    doneMessage = "";
                 }
                 else
                 {
-                    Status(string.Format("Actualizacion con errores: {0} archivo(s) por actualizar de {1}.", pendientes, total), 100);
+                    SetLastPending(failed);
+                    doneMessage = "No se pudieron actualizar los archivos.";
                 }
-                System.Threading.Thread.Sleep(1500);
-                Status("Listo", -1);
             }
             catch (WebException)
             {
-                Status("No se pudo conectar con GitHub (sin internet?)", -1);
+                SetLastPending(-1);
+                doneMessage = "No se pudieron comprobar los archivos.";
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Status("Error: " + ex.Message, -1);
+                SetLastPending(-1);
+                doneMessage = "No se pudieron comprobar los archivos.";
+            }
+        }
+
+        // Baja un archivo a .tmp informando el avance, sin publicar su nombre.
+        private bool TryDownload(string url, string tmpFile, long doneBytes, long totalBytes, int fileIndex, int pendingCount)
+        {
+            DateTime lastUi = DateTime.MinValue;
+            try
+            {
+                using (var wc = new WebClient())
+                {
+                    wc.Headers.Add("User-Agent", "UOLauncher/1.0");
+                    using (Stream input = wc.OpenRead(url))
+                    using (FileStream output = File.Create(tmpFile))
+                    {
+                        byte[] buffer = new byte[81920];
+                        int read;
+                        long got = 0;
+                        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            output.Write(buffer, 0, read);
+                            got += read;
+                            DateTime now = DateTime.UtcNow;
+                            if ((now - lastUi).TotalMilliseconds >= 200)
+                            {
+                                lastUi = now;
+                                ReportDownload(doneBytes + got, totalBytes, fileIndex, pendingCount);
+                            }
+                        }
+                    }
+                }
+                return true;
+            }
+            catch
+            {
+                try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch { }
+                return false;
             }
         }
 
@@ -525,12 +552,188 @@ namespace UOLauncher
                 SetJsonKey(ref json, "lang", "\"ESP\"");
 
                 File.WriteAllText(settingsPath, json);
-                Status("Directorio UO / servidor configurado en settings.json", -1);
+                EnsureBackgroundMusicDefault();
+                ApplyAdaptiveLayout(settingsPath);
             }
-            catch (Exception ex)
+            catch
             {
-                Status("No se pudo actualizar settings.json: " + ex.Message, -1);
             }
+        }
+
+        // ClassicUO copia Data/Profiles/default.json al crear un personaje nuevo.
+        // reproduce_sounds_in_background hace que la musica siga sonando cuando
+        // la ventana no esta en primer plano. No pisa un default.json ya existente.
+        private void EnsureBackgroundMusicDefault()
+        {
+            try
+            {
+                string dir = Path.Combine(localPath, "Data", "Profiles");
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir, "default.json");
+                if (File.Exists(path)) return;
+
+                string json =
+                    "{\n" +
+                    "  \"enable_sound\": true,\n" +
+                    "  \"sound_volume\": 100,\n" +
+                    "  \"enable_music\": true,\n" +
+                    "  \"music_volume\": 100,\n" +
+                    "  \"enable_footsteps_sound\": true,\n" +
+                    "  \"enable_combat_music\": true,\n" +
+                    "  \"reproduce_sounds_in_background\": true\n" +
+                    "}\n";
+                File.WriteAllText(path, json);
+            }
+            catch
+            {
+            }
+        }
+
+        // Cliente 1366x738. Mundo 1092x700. Paperdoll en 1101,-3 y mochila
+        // en 1136,334. El status no se coloca.
+        private const int RightColumn = 265;
+        private const int GameGap = 9;
+        private const int PaperY = -3;
+        private const int BagOffsetX = 35;
+        private const int GameHeightTrim = 38;
+        private const double BagYRatio = 334.0 / 738.0;
+
+        // El mundo ocupa la izquierda. El paperdoll queda arriba a la derecha
+        // y la mochila debajo, en la misma columna. El ancho de esa columna no
+        // escala: el paperdoll mide siempre lo mismo.
+        //
+        // PENDIENTE: la dimension del mundo (game_window_size) si se aplica y
+        // queda funcional. Las bolsas y el paperdoll no terminan de abrirse en
+        // el lugar deseado. Revisar mas adelante; no seguir con esto ahora.
+        private void ApplyAdaptiveLayout(string settingsPath)
+        {
+            try
+            {
+                Screen screen = Screen.PrimaryScreen;
+                try
+                {
+                    Screen atCursor = Screen.FromPoint(Cursor.Position);
+                    if (atCursor != null) screen = atCursor;
+                }
+                catch { }
+
+                if (screen == null) return;
+                Rectangle area = screen.WorkingArea;
+                if (area.Width < 800 || area.Height < 600) return;
+
+                // settings.json solo describe la ventana de Windows. El ancho del
+                // mundo lo lee ClassicUO del perfil (game_window_size).
+                string profiles = Path.Combine(localPath, "Data", "Profiles");
+                if (!Directory.Exists(profiles)) return;
+
+                int paperX = Math.Max(0, area.Width - RightColumn);
+                int gameW = Math.Max(400, paperX - GameGap);
+                int gameH = Math.Max(400, area.Height - GameHeightTrim);
+                int bagX = paperX + BagOffsetX;
+                int bagY = (int)Math.Round(area.Height * BagYRatio);
+
+                foreach (string file in Directory.GetFiles(profiles, "profile.json", SearchOption.AllDirectories))
+                {
+                    string json = File.ReadAllText(file);
+                    SetJsonBool(ref json, "game_window_full_size", false);
+                    SetJsonPoint(ref json, "game_window_position", 0, 0);
+                    SetJsonPoint(ref json, "game_window_size", gameW, gameH);
+                    SetJsonPoint(ref json, "window_client_bounds", area.Width, area.Height);
+                    SetJsonPoint(ref json, "topbar_gump_position", paperX, 1);
+                    SetJsonBool(ref json, "topbar_gump_is_minimized", true);
+                    File.WriteAllText(file, json);
+                }
+
+                foreach (string file in Directory.GetFiles(profiles, "gumps.xml", SearchOption.AllDirectories))
+                {
+                    string xml = File.ReadAllText(file);
+                    string next = MoveGump(xml, 9, paperX, PaperY, null);
+                    next = MoveGump(next, 2, bagX, bagY, new int[] { 60, 61, 62, 63 });
+                    if (next != xml) File.WriteAllText(file, next);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        // type es el GumpType de ClassicUO. graphics == null mueve todos los
+        // de ese tipo; si no, solo la mochila (graficos 0x3C-0x3F).
+        private static string MoveGump(string xml, int type, int x, int y, int[] graphics)
+        {
+            return Regex.Replace(xml, "<gump\\b[^>]*>", delegate(Match match)
+            {
+                string tag = match.Value;
+                int tagType;
+                if (!TryReadAttr(tag, "type", out tagType) || tagType != type) return tag;
+                if (graphics != null)
+                {
+                    int graphic;
+                    if (!TryReadAttr(tag, "graphic", out graphic)) return tag;
+                    bool backpack = false;
+                    for (int i = 0; i < graphics.Length; i++)
+                    {
+                        if (graphics[i] == graphic) { backpack = true; break; }
+                    }
+                    if (!backpack) return tag;
+                }
+                tag = WriteAttr(tag, "x", x.ToString());
+                tag = WriteAttr(tag, "y", y.ToString());
+                return tag;
+            });
+        }
+
+        private static bool TryReadAttr(string tag, string name, out int value)
+        {
+            value = 0;
+            Match match = Regex.Match(tag, "\\b" + Regex.Escape(name) + "\\s*=\\s*\"(-?\\d+)\"");
+            if (!match.Success) return false;
+            return int.TryParse(match.Groups[1].Value, out value);
+        }
+
+        private static string WriteAttr(string tag, string name, string value)
+        {
+            var regex = new Regex("\\b" + Regex.Escape(name) + "\\s*=\\s*\"[^\"]*\"");
+            string literal = name + "=\"" + value + "\"";
+            if (regex.IsMatch(tag)) return regex.Replace(tag, literal, 1);
+
+            int end = tag.LastIndexOf("/>");
+            if (end < 0) end = tag.LastIndexOf('>');
+            if (end < 0) return tag;
+            return tag.Insert(end, " " + literal + " ");
+        }
+
+        private static void SetJsonBool(ref string json, string key, bool value)
+        {
+            string literal = value ? "true" : "false";
+            var regex = new Regex("\"" + Regex.Escape(key) + "\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
+            if (regex.IsMatch(json))
+            {
+                json = regex.Replace(json, "\"" + key + "\": " + literal, 1);
+                return;
+            }
+            InsertJson(ref json, "\"" + key + "\": " + literal);
+        }
+
+        private static void SetJsonPoint(ref string json, string key, int x, int y)
+        {
+            string literal = "\"" + key + "\": { \"X\": " + x + ", \"Y\": " + y + " }";
+            var regex = new Regex(
+                "\"" + Regex.Escape(key) + "\"\\s*:\\s*\\{\\s*\"X\"\\s*:\\s*-?\\d+\\s*,\\s*\"Y\"\\s*:\\s*-?\\d+\\s*\\}",
+                RegexOptions.IgnoreCase);
+            if (regex.IsMatch(json))
+            {
+                json = regex.Replace(json, literal, 1);
+                return;
+            }
+            InsertJson(ref json, literal);
+        }
+
+        private static void InsertJson(ref string json, string entry)
+        {
+            int cierre = json.LastIndexOf('}');
+            if (cierre < 0) return;
+            json = json.Insert(cierre, ",\n  " + entry + "\n");
         }
 
         // Reemplaza el valor de una clave JSON si existe; si falta, la inserta
@@ -559,10 +762,38 @@ namespace UOLauncher
 
         private static string HashFile(string path)
         {
+            return HashFile(path, null);
+        }
+
+        // Hash por bloques para que la barra avance tambien dentro de un
+        // archivo grande, sin esperar a que termine entero.
+        private static string HashFile(string path, Action<long, long> onProgress)
+        {
             using (var sha = SHA256.Create())
             using (var fs = File.OpenRead(path))
+            using (var cs = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
             {
-                byte[] hash = sha.ComputeHash(fs);
+                byte[] buffer = new byte[256 * 1024];
+                long total = fs.Length;
+                long done = 0;
+                DateTime lastUi = DateTime.MinValue;
+                int read;
+                while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    cs.Write(buffer, 0, read);
+                    done += read;
+                    if (onProgress == null) continue;
+
+                    DateTime now = DateTime.UtcNow;
+                    if (done >= total || (now - lastUi).TotalMilliseconds >= 200)
+                    {
+                        lastUi = now;
+                        onProgress(done, total);
+                    }
+                }
+
+                cs.FlushFinalBlock();
+                byte[] hash = sha.Hash;
                 var sb = new StringBuilder(64);
                 foreach (byte b in hash)
                     sb.Append(b.ToString("x2"));

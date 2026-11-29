@@ -45,6 +45,8 @@ $args = @(
     "/nologo",
     "/target:winexe",
     "/out:UOLauncher.exe",
+    "/win32icon:icono.ico",
+    "/win32manifest:app.manifest",
     $refArg
 ) + $sources
 
@@ -54,7 +56,7 @@ if ($proc.ExitCode -eq 0) {
     Write-Host
     Write-Host "OK: UOLauncher.exe generado." -ForegroundColor Green
 
-    if (Test-Path "app.ico") {
+    if (Test-Path "icono.ico") {
         Write-Host "Icono incluido." -ForegroundColor Gray
     }
 } else {

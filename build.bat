@@ -22,7 +22,7 @@ echo === UO Launcher Build ===
 echo.
 echo Compilando...
 
-%CSC% /nologo /target:winexe /out:UOLauncher.exe /reference:%REFS% /win32icon:app.ico Program.cs MainForm.cs Patcher.cs ManifestGenerator.cs
+%CSC% /nologo /target:winexe /out:UOLauncher.exe /reference:%REFS% /win32icon:icono.ico /win32manifest:app.manifest Program.cs MainForm.cs Patcher.cs ManifestGenerator.cs
 
 if errorlevel 1 (
     echo.

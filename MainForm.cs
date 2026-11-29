@@ -11,20 +11,27 @@ namespace UOLauncher
         // Estado del boton-imagen en la zona PLAY.
         private enum PlayState { Play, Updating, Starting }
 
+        private Panel captionBar;
+        private PictureBox picCaption;
+        private Label lblCaption;
+        private Button btnMin;
+        private Button btnMax;
+        private Button btnClose;
         private Panel topBar;
         private Panel bottomBar;
         private PictureBox picPlay;
         private Label lblStatus;
-        private Label lblTitle;
         private ProgressBar progressBar;
         private WebBrowser webBrowser;
         private Patcher patcher;
         private PlayState playState = PlayState.Play;
+        private bool launchAfterCheck;
 
         private string remoteUrl;
         private string localPath;
         private string classicUoExe;
         private string serverName;
+        private string iconFile;
         private int initialScrollOffset = 10;
 
         private System.Windows.Forms.Timer scrollTimer;
@@ -34,20 +41,214 @@ namespace UOLauncher
             LoadConfig();
 
             this.Text = serverName ?? "UO Launcher";
+            this.FormBorderStyle = FormBorderStyle.None;
             this.Size = new Size(1024, 740);
             this.MinimumSize = new Size(800, 600);
             this.StartPosition = FormStartPosition.CenterScreen;
+            this.Padding = new Padding(1);
             this.BackColor = Color.FromArgb(18, 18, 18);
-            this.Icon = SystemIcons.Application;
+            this.DoubleBuffered = true;
+            LoadWindowIcon();
 
             CreateWebBrowser();
             CreateTopBar();
             CreateBottomBar();
+            CreateCaptionBar();
 
             if (!string.IsNullOrEmpty(remoteUrl))
-                webBrowser.Navigate(remoteUrl);
+                webBrowser.Navigate(UrlDentroDelLauncher(remoteUrl));
 
             StartPatching();
+        }
+
+        // La página esconde el botón de instalar cuando llega con este dato.
+        private static string UrlDentroDelLauncher(string url)
+        {
+            if (url.IndexOf("launcher=1", StringComparison.OrdinalIgnoreCase) >= 0)
+                return url;
+            return url + (url.IndexOf('?') >= 0 ? "&" : "?") + "launcher=1";
+        }
+
+        // Barra propia, siempre negra. Windows 10 no deja pintar la suya.
+        private void CreateCaptionBar()
+        {
+            captionBar = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 32
+            };
+            captionBar.MouseDown += Caption_MouseDown;
+            captionBar.DoubleClick += (s, e) => ToggleMaximize();
+            captionBar.Resize += (s, e) => LayoutCaption();
+
+            picCaption = new PictureBox
+            {
+                Size = new Size(16, 16),
+                SizeMode = PictureBoxSizeMode.CenterImage,
+                BackColor = Color.Transparent
+            };
+            if (this.Icon != null)
+            {
+                using (var small = new Icon(this.Icon, 16, 16))
+                    picCaption.Image = small.ToBitmap();
+            }
+            picCaption.MouseDown += Caption_MouseDown;
+            picCaption.DoubleClick += (s, e) => ToggleMaximize();
+
+            lblCaption = new Label
+            {
+                Text = this.Text,
+                Font = new Font("Segoe UI", 9),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            lblCaption.MouseDown += Caption_MouseDown;
+            lblCaption.DoubleClick += (s, e) => ToggleMaximize();
+
+            btnMin = MakeCaptionButton("—", (s, e) => this.WindowState = FormWindowState.Minimized);
+            btnMax = MakeCaptionButton("□", (s, e) => ToggleMaximize());
+            btnClose = MakeCaptionButton("✕", (s, e) => Close());
+            btnClose.MouseEnter += (s, e) =>
+            {
+                btnClose.BackColor = Color.FromArgb(196, 43, 28);
+                btnClose.ForeColor = Color.White;
+            };
+            btnClose.MouseLeave += (s, e) => ApplyCaptionColors();
+
+            captionBar.Controls.Add(picCaption);
+            captionBar.Controls.Add(lblCaption);
+            captionBar.Controls.Add(btnMin);
+            captionBar.Controls.Add(btnMax);
+            captionBar.Controls.Add(btnClose);
+            this.Controls.Add(captionBar);
+            ApplyCaptionColors();
+            LayoutCaption();
+        }
+
+        private Button MakeCaptionButton(string text, EventHandler onClick)
+        {
+            var button = new Button
+            {
+                Text = text,
+                Size = new Size(46, 32),
+                FlatStyle = FlatStyle.Flat,
+                TabStop = false,
+                Font = new Font("Segoe UI", 10)
+            };
+            button.FlatAppearance.BorderSize = 0;
+            button.Click += onClick;
+            return button;
+        }
+
+        private void LayoutCaption()
+        {
+            if (captionBar == null || btnClose == null) return;
+            int h = captionBar.Height;
+            btnClose.SetBounds(captionBar.Width - 46, 0, 46, h);
+            btnMax.SetBounds(btnClose.Left - 46, 0, 46, h);
+            btnMin.SetBounds(btnMax.Left - 46, 0, 46, h);
+            lblCaption.SetBounds(32, 0, Math.Max(btnMin.Left - 36, 0), h);
+            if (picCaption != null)
+                picCaption.SetBounds(10, (h - 16) / 2, 16, 16);
+        }
+
+        private void Caption_MouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || e.Clicks > 1) return;
+            ReleaseCapture();
+            SendMessage(this.Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
+        }
+
+        private void ToggleMaximize()
+        {
+            if (WindowState == FormWindowState.Maximized)
+            {
+                WindowState = FormWindowState.Normal;
+                return;
+            }
+            MaximizedBounds = Screen.FromHandle(Handle).WorkingArea;
+            WindowState = FormWindowState.Maximized;
+        }
+
+        private void ApplyCaptionColors()
+        {
+            if (captionBar == null) return;
+            Color back = Color.Black;
+            Color fore = Color.White;
+            captionBar.BackColor = back;
+            lblCaption.BackColor = back;
+            lblCaption.ForeColor = fore;
+            foreach (Control control in captionBar.Controls)
+            {
+                control.BackColor = back;
+                control.ForeColor = fore;
+                var button = control as Button;
+                if (button == null) continue;
+                button.FlatAppearance.MouseOverBackColor = Color.FromArgb(45, 45, 45);
+                button.FlatAppearance.MouseDownBackColor = Color.FromArgb(45, 45, 45);
+            }
+            btnClose.FlatAppearance.MouseOverBackColor = Color.FromArgb(196, 43, 28);
+            btnClose.FlatAppearance.MouseDownBackColor = Color.FromArgb(168, 32, 20);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        protected override void WndProc(ref Message m)
+        {
+            const int WM_NCHITTEST = 0x84;
+            if (m.Msg == WM_NCHITTEST && captionBar != null && btnMin != null)
+            {
+                int lp = m.LParam.ToInt32();
+                int sx = (short)(lp & 0xFFFF);
+                int sy = (short)((lp >> 16) & 0xFFFF);
+                Point c = PointToClient(new Point(sx, sy));
+                const int grip = 6;
+                if (WindowState == FormWindowState.Normal)
+                {
+                    bool left = c.X <= grip;
+                    bool right = c.X >= ClientSize.Width - grip;
+                    bool top = c.Y <= grip;
+                    bool bottom = c.Y >= ClientSize.Height - grip;
+                    if (top && left) { m.Result = (IntPtr)13; return; }
+                    if (top && right) { m.Result = (IntPtr)14; return; }
+                    if (bottom && left) { m.Result = (IntPtr)16; return; }
+                    if (bottom && right) { m.Result = (IntPtr)17; return; }
+                    if (left) { m.Result = (IntPtr)10; return; }
+                    if (right) { m.Result = (IntPtr)11; return; }
+                    if (top) { m.Result = (IntPtr)12; return; }
+                    if (bottom) { m.Result = (IntPtr)15; return; }
+                }
+                if (c.Y >= 0 && c.Y < captionBar.Height && c.X < btnMin.Left)
+                {
+                    m.Result = (IntPtr)2;
+                    return;
+                }
+            }
+            base.WndProc(ref m);
+        }
+
+        private void LoadWindowIcon()
+        {
+            string name = string.IsNullOrEmpty(iconFile) ? "icono.ico" : iconFile;
+            string iconPath = Path.IsPathRooted(name)
+                ? name
+                : Path.Combine(Application.StartupPath, name);
+            try
+            {
+                if (File.Exists(iconPath))
+                    this.Icon = new Icon(iconPath);
+            }
+            catch { }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            MaximizedBounds = Screen.FromHandle(Handle).WorkingArea;
         }
 
         // Dibuja una imagen tipo boton con texto centrado y fondo degradado.
@@ -111,22 +312,32 @@ namespace UOLauncher
         private void SetPlayState(PlayState st)
         {
             if (picPlay == null) return;
+            // No redibujar el boton en cada aviso: eso lo hacia parpadear.
+            if (playState == st && picPlay.Image != null) return;
             playState = st;
+
+            Image next;
+            Cursor cursor;
             switch (st)
             {
                 case PlayState.Updating:
-                    picPlay.Image = DrawStateImage("ACTUALIZANDO", Color.FromArgb(150, 110, 30));
-                    picPlay.Cursor = Cursors.Default;
+                    next = DrawStateImage("ACTUALIZANDO", Color.FromArgb(150, 110, 30));
+                    cursor = Cursors.Hand;
                     break;
                 case PlayState.Starting:
-                    picPlay.Image = DrawStateImage("INICIANDO...", Color.FromArgb(20, 120, 90));
-                    picPlay.Cursor = Cursors.Default;
+                    next = DrawStateImage("INICIANDO...", Color.FromArgb(20, 120, 90));
+                    cursor = Cursors.Default;
                     break;
                 default:
-                    picPlay.Image = DrawStateImage("PLAY", Color.FromArgb(0, 120, 215));
-                    picPlay.Cursor = Cursors.Hand;
+                    next = DrawStateImage("JUGAR", Color.FromArgb(0, 120, 215));
+                    cursor = Cursors.Hand;
                     break;
             }
+
+            Image previous = picPlay.Image;
+            picPlay.Image = next;
+            picPlay.Cursor = cursor;
+            if (previous != null) previous.Dispose();
         }
 
         private void LoadConfig()
@@ -141,6 +352,7 @@ namespace UOLauncher
                     localPath = JsonGet(json, "LocalPath");
                     classicUoExe = JsonGet(json, "ClassicUoExe");
                     serverName = JsonGet(json, "ServerName");
+                    iconFile = JsonGet(json, "Icon");
                     string scroll = JsonGet(json, "InitialScrollOffset");
                     if (!string.IsNullOrEmpty(scroll))
                     {
@@ -168,18 +380,7 @@ namespace UOLauncher
             {
                 Dock = DockStyle.Top,
                 Height = 48,
-                BackColor = Color.FromArgb(24, 24, 24)
-            };
-
-            lblTitle = new Label
-            {
-                Text = "  " + serverName,
-                ForeColor = Color.FromArgb(200, 170, 110),
-                Font = new Font("Segoe UI", 12, FontStyle.Bold),
-                AutoSize = false,
-                Width = 250,
-                Height = 48,
-                TextAlign = ContentAlignment.MiddleLeft
+                BackColor = Color.Black
             };
 
             picPlay = new PictureBox
@@ -193,13 +394,14 @@ namespace UOLauncher
 
             lblStatus = new Label
             {
-                Text = "Listo",
-                ForeColor = Color.FromArgb(140, 140, 140),
+                Text = "",
+                ForeColor = Color.FromArgb(180, 180, 180),
                 Font = new Font("Segoe UI", 9),
-                AutoSize = true
+                AutoSize = true,
+                Visible = false
             };
 
-            topBar.Controls.AddRange(new Control[] { lblTitle, picPlay, lblStatus });
+            topBar.Controls.AddRange(new Control[] { picPlay, lblStatus });
             this.Controls.Add(topBar);
 
             this.Resize += (s, e) => LayoutTopBar();
@@ -209,10 +411,24 @@ namespace UOLauncher
 
         private void LayoutTopBar()
         {
-            picPlay.Left = Math.Max(this.ClientSize.Width - picPlay.Width - 12, picPlay.Width + 20);
-            picPlay.Top = Math.Max((48 - picPlay.Height) / 2, 6);
+            if (picPlay == null || topBar == null) return;
 
+            picPlay.Left = Math.Max(this.ClientSize.Width - picPlay.Width - 12, 12);
+            picPlay.Top = Math.Max((topBar.Height - picPlay.Height) / 2, 0);
+
+            if (lblStatus == null) return;
             lblStatus.Left = picPlay.Left - lblStatus.Width - 16;
+            lblStatus.Top = Math.Max((topBar.Height - lblStatus.Height) / 2, 0);
+        }
+
+        // El texto a la izquierda de JUGAR solo aparece mientras hay descarga.
+        private void SetDownloadStatus(string text)
+        {
+            if (lblStatus == null) return;
+            bool show = !string.IsNullOrEmpty(text);
+            lblStatus.Text = show ? text : "";
+            lblStatus.Visible = show;
+            LayoutTopBar();
         }
 
         private void CreateWebBrowser()
@@ -299,29 +515,12 @@ namespace UOLauncher
         private void StartPatching()
         {
             patcher = new Patcher(localPath, OnPatchStatus);
-            ShowLastCheckStatus();
+            // El primer dibujo ya es el chequeo: JUGAR no aparece y desaparece.
+            SetPlayState(PlayState.Updating);
+            SetDownloadStatus("Comprobando archivos...");
+            progressBar.Visible = true;
+            progressBar.Value = 0;
             patcher.CheckAsync();
-        }
-
-        // Muestra en la barra de estado el resultado de la ultima verificacion
-        // ("YYYY-MM-DD HH:mm:ss;failCount") antes de que el check la sobreescriba.
-        private void ShowLastCheckStatus()
-        {
-            if (patcher == null) return;
-
-            string last = patcher.GetLastCheck();
-            if (string.IsNullOrEmpty(last)) return;
-
-            string[] parts = last.Split(';');
-            if (parts.Length != 2) return;
-
-            int fails;
-            if (!int.TryParse(parts[1], out fails)) return;
-
-            if (fails == 0)
-                lblStatus.Text = "Todo OK · " + parts[0];
-            else
-                lblStatus.Text = string.Format("Última verificación: {0} archivo(s) por actualizar · {1}", fails, parts[0]);
         }
 
         private void OnPatchStatus(PatchProgress p)
@@ -334,108 +533,96 @@ namespace UOLauncher
                 return;
             }
 
-            lblStatus.Text = p.Message;
-            if (picPlay != null)
-                lblStatus.Left = picPlay.Left - lblStatus.Width - 16;
+            // INICIANDO no se pisa con un aviso tardio del chequeo.
+            if (playState == PlayState.Starting)
+                return;
 
             if (p.Percent < 0)
             {
-                // Terminal/informativo: descarga acabada -> se restaura PLAY.
-                // (Si ClassicUO esta arrancando, SetPlayState no lo pisa porque
-                // el estado Starting tiene prioridad sobre el patch final.)
                 progressBar.Visible = false;
+                // Al volver a JUGAR no queda texto al lado. El aviso de error
+                // si el chequeo no pudo cerrar.
+                bool failed = patcher == null || patcher.LastPending != 0;
+                SetDownloadStatus(failed ? p.Message : "");
+
+                if (launchAfterCheck)
+                {
+                    launchAfterCheck = false;
+                    // Solo se abre el cliente si el chequeo cerro en 0.
+                    if (!failed)
+                    {
+                        BeginLaunch();
+                        return;
+                    }
+                }
+
                 if (playState == PlayState.Updating)
                     SetPlayState(PlayState.Play);
                 return;
             }
 
-            // Mientras patchea (Percent>=0): imagen "ACTUALIZANDO" en la zona PLAY.
-            SetPlayState(PlayState.Updating);
-            lblStatus.Text = p.Message;
-            if (picPlay != null)
-                lblStatus.Left = picPlay.Left - lblStatus.Width - 16;
+            if (playState != PlayState.Updating)
+                SetPlayState(PlayState.Updating);
+            SetDownloadStatus(p.Message);
             progressBar.Visible = true;
-            progressBar.Value = Math.Min(p.Percent, 100);
+            int value = p.Percent;
+            if (value < 0) value = 0;
+            if (value > 100) value = 100;
+            progressBar.Value = value;
         }
 
-        private async void BtnPlay_Click(object sender, EventArgs e)
+        private void BtnPlay_Click(object sender, EventArgs e)
         {
-            // Solo responde si la imagen dice PLAY (lista para lanzar).
-            if (playState != PlayState.Play) return;
+            if (playState == PlayState.Starting || patcher == null) return;
 
-            if (patcher != null && patcher.IsChecking)
-            {
-                lblStatus.Text = "Espera a que termine la actualización...";
+            // El click queda anotado. Si el chequeo de arranque sigue, al
+            // terminar abre el cliente solo si los archivos quedaron bien.
+            launchAfterCheck = true;
+            if (patcher.IsChecking)
                 return;
-            }
 
-            // Si quedan restos de una descarga en curso/interrumpida, avisamos.
-            if (patcher != null && patcher.HasPendingDownload())
-            {
-                var ask = MessageBox.Show(
-                    "Se detectó una descarga en curso o interrumpida.\n\n" +
-                    "¿Ejecutar la actualización ahora?",
-                    "UO Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            SetPlayState(PlayState.Updating);
+            SetDownloadStatus("Comprobando archivos...");
+            progressBar.Visible = true;
+            progressBar.Value = 0;
+            patcher.CheckAsync();
+        }
 
-                if (ask == DialogResult.Yes)
-                {
-                    patcher.CheckAsync();
-                    return;
-                }
-            }
+        // El cliente se abre unicamente despues de un chequeo con resultado 0.
+        private async void BeginLaunch()
+        {
+            if (playState == PlayState.Starting) return;
+            SetPlayState(PlayState.Starting);
+            progressBar.Visible = false;
 
-            // Re-verificación por hash contra el manifest antes de lanzar.
-            lblStatus.Text = "Verificando archivos...";
-            int desactualizados = await Task.Run(() => patcher != null ? patcher.VerifyLocal() : -1);
-
-            if (desactualizados == -1)
-            {
-                var res = MessageBox.Show(
-                    "No se pudo verificar contra el manifest (sin internet?).\n\n" +
-                    "¿Lanzar de todos modos?",
-                    "UO Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (res != DialogResult.Yes) return;
-            }
-            else if (desactualizados > 0)
-            {
-                var res = MessageBox.Show(
-                    string.Format("Hay {0} archivo(s) sin actualizar.\n\n" +
-                        "¿Ejecutar la actualización ahora?", desactualizados),
-                    "UO Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-
-                if (res == DialogResult.Yes)
-                {
-                    patcher.CheckAsync();
-                    return;
-                }
-                // Si elige "No", continúa con el lanzamiento (decisión del usuario).
-            }
-
-            // Asegura que ClassicUO apunte al directorio local del cliente.
             if (patcher != null) patcher.WriteUODirectorySetting();
 
             if (File.Exists(classicUoExe))
             {
                 await LaunchClassicUo(classicUoExe);
+                return;
             }
-            else
-            {
-                var result = MessageBox.Show(
-                    "ClassicUO no encontrado en:\n" + classicUoExe +
-                    "\n\n¿Buscar ClassicUO.exe manualmente?",
-                    "UO Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
-                if (result == DialogResult.Yes)
+            var result = MessageBox.Show(
+                "ClassicUO no encontrado en:\n" + classicUoExe +
+                "\n\n¿Buscar ClassicUO.exe manualmente?",
+                "UO Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+            if (result == DialogResult.Yes)
+            {
+                using (var ofd = new OpenFileDialog())
                 {
-                    using (var ofd = new OpenFileDialog())
+                    ofd.Filter = "ClassicUO.exe|ClassicUO.exe";
+                    ofd.Title = "Seleccionar ClassicUO.exe";
+                    if (ofd.ShowDialog() == DialogResult.OK)
                     {
-                        ofd.Filter = "ClassicUO.exe|ClassicUO.exe";
-                        ofd.Title = "Seleccionar ClassicUO.exe";
-                        if (ofd.ShowDialog() == DialogResult.OK)
-                            await LaunchClassicUo(ofd.FileName);
+                        await LaunchClassicUo(ofd.FileName);
+                        return;
                     }
                 }
             }
+
+            SetPlayState(PlayState.Play);
         }
 
         // Lanza ClassicUO: la zona PLAY muestra "INICIANDO..." mientras el
@@ -443,7 +630,6 @@ namespace UOLauncher
         private async Task LaunchClassicUo(string exePath)
         {
             SetPlayState(PlayState.Starting);
-            lblStatus.Text = "Iniciando ClassicUO...";
 
             try
             {
@@ -470,8 +656,7 @@ namespace UOLauncher
                     "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
 
-            // ClassicUO ya arrancó (o el usuario confirmó) -> PLAY otra vez.
-            lblStatus.Text = "Listo";
+            // ClassicUO ya arrancó (o el usuario confirmó) -> JUGAR otra vez.
             SetPlayState(PlayState.Play);
         }
 
