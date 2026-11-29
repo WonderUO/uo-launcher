@@ -1,9 +1,9 @@
-﻿{
+{
   "version": "1.0.0",
   "files": {
     "client.exe": { "size": 3616768, "hash": "e24eab9c273fae2ca2b1b5bfcd94b53c3e1dd69e175192637ea7ba223cf42a47" },
     "Cliloc.enu": { "size": 5078062, "hash": "f22c6eec2429c7259ec26be9c9ae5005c8382f54b77367941fdec82266eb1655" },
-    "Cliloc.esp": { "size": 5353392, "hash": "8053cdae291d3aa0de338e20c1bf16c9149c7978b43a3ecad7226a4bff261786" },
+    "Cliloc.esp": { "size": 5353454, "hash": "30957d9be6d9531e01ef8b8eeb582511d6058a7cfec5888f84694d3ac2ddabb7" },
     "hues.mul": { "size": 265500, "hash": "00ff1f08914f2bd9d09abb5158ac136011f066459420fc639f51d79bc093a793" },
     "Music/Digital/AnvilStrikeInMinoc.mp3": { "size": 1308212, "hash": "1195cf9291a8bdd9fe86b4471c003977762cd77cb86bc2f6a78f20cb7947bd48" },
     "Music/Digital/ASkaranLullaby.mp3": { "size": 2791444, "hash": "b0a873cf09532cb2d8138ef18d70c9cabd6b27f9c373fafd68d663ab01a27ab1" },
@@ -14,7 +14,7 @@
     "Music/Digital/Bucs.mp3": { "size": 1481247, "hash": "3f0f2d51df489b5bc92148480130a9a733939c96b521d84fb3604ab64cbb0c0a" },
     "Music/Digital/Castle.mp3": { "size": 1727971, "hash": "20d2fdbcceee77272cfe686589d0e6f94a16dd87dbfd8f7e4738d83ad477a54e" },
     "Music/Digital/Citynightedit.mp3": { "size": 1922611, "hash": "ba28554126145b4678e13d84152077c46cf19fd9e59370fd86b9705b3374d090" },
-    "Music/Digital/Config.txt": { "size": 876, "hash": "2ac7b66273e40dc5c53db4682619ecdcdf10ba271a9651b15d747341d7eb39df" },
+    "Music/Digital/Config.txt": { "size": 895, "hash": "0fd613ac74e9e11e34928bbf2d6523f8acab6e2b8901d89d801ce2ad00659897" },
     "Music/Digital/ConversationWithGwenno.mp3": { "size": 848980, "hash": "2e1cabf053e39ee1e0afc6887437fed4e4ca2cf40bdcf74d3b99559e3f5a6927" },
     "Music/Digital/Cove.mp3": { "size": 1586573, "hash": "82566f2d72e22673fc173c9ba2f8bd8cffbd946e22b25a45f1c296d80ddea78f" },
     "Music/Digital/CreationTheme.mp3": { "size": 530731, "hash": "d0a358b5088a006e61dfd16a44299572b4ccdc436c5b44b51df745be1c2b347c" },
@@ -56,7 +56,13 @@
     "Music/Digital/Trinsic.mp3": { "size": 1487517, "hash": "b3756484b143c76ca8e9ffb7ee01715ada5f581646ec0729f08331c75c78d8fb" },
     "Music/Digital/Vesper.mp3": { "size": 1902132, "hash": "5af3659fb6c6a8c34b9a99ae96cb88cddb40bd0c802d8e351e43169897679d65" },
     "Music/Digital/Victory.mp3": { "size": 141896, "hash": "8764c409d8fa966c8f800271c283e961f557ab5ab9dfb0e0c600ad88255b204c" },
-    "Music/Digital/Walking.mp3": { "size": 2751215, "hash": "0ca3c37b00e7c4214015848318d6e5cbcc5c066722c70ca3bdc21b666ab68529" }
+    "Music/Digital/Walking.mp3": { "size": 2751215, "hash": "0ca3c37b00e7c4214015848318d6e5cbcc5c066722c70ca3bdc21b666ab68529" },
+    "Music/Digital/dread_horn_area.mp3": { "size": 4803523, "hash": "ec78d21fad8dc3ec3540e9d6e82bd9c4872e609fecb957f68cd5206d33d8dcfc" },
+    "Music/Digital/elf_city_1.mp3": { "size": 12857596, "hash": "230c426261528e39f708fb1edfda9210aca3fdaf6421c8584e12fcc267676b81" },
+    "Music/Digital/grizzle_dungeon.mp3": { "size": 4807702, "hash": "dad8c9c26238a55211c5d67bbedfd3070b2416e18bc505f0dd9bb2906dcbb949" },
+    "Music/Digital/MidnightInYew.mp3": { "size": 1364114, "hash": "bfd5a7e93772f5bbac69d3f22e634cb95a717b3e53771f96ab3420bec49d6c9f" },
+    "Music/Intro.bik": { "size": 30779652, "hash": "240c88c723ec30ca0fc1d131145a2fb6c265f1698139ace8fe9c14d01ec520c4" },
+    "Data/Profiles/default.json": { "size": 467, "hash": "13995726296cca7fb66eebce2c7374cfb516db9b0872023f853da2447a3c1d69" }
   }
 }
 
