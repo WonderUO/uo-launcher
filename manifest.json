@@ -3,7 +3,7 @@
   "files": {
     "client.exe": { "size": 3616768, "hash": "e24eab9c273fae2ca2b1b5bfcd94b53c3e1dd69e175192637ea7ba223cf42a47" },
     "Cliloc.enu": { "size": 5078062, "hash": "f22c6eec2429c7259ec26be9c9ae5005c8382f54b77367941fdec82266eb1655" },
-    "Cliloc.esp": { "size": 5353454, "hash": "30957d9be6d9531e01ef8b8eeb582511d6058a7cfec5888f84694d3ac2ddabb7" },
+    "Cliloc.esp": { "size": 5353448, "hash": "006b5f3e68550b0de09de185d129e604f201e3c54c3ee7e256ec541d6d4a068f" },
     "hues.mul": { "size": 265500, "hash": "00ff1f08914f2bd9d09abb5158ac136011f066459420fc639f51d79bc093a793" },
     "Music/Digital/AnvilStrikeInMinoc.mp3": { "size": 1308212, "hash": "1195cf9291a8bdd9fe86b4471c003977762cd77cb86bc2f6a78f20cb7947bd48" },
     "Music/Digital/ASkaranLullaby.mp3": { "size": 2791444, "hash": "b0a873cf09532cb2d8138ef18d70c9cabd6b27f9c373fafd68d663ab01a27ab1" },
